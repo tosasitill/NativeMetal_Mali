@@ -1,60 +1,76 @@
-# X9 Metal 实现总览
+# NativeMetal V2（Mali）
 
-本目录有两条 Metal 线，都以 `X9GeneralMetal<N>.bundle` 形式交给 backboardd 发现（同名 bundle、同一 principal class），由 boot token 选择。
+Apple Metal 直达 ARM Mali-G57 MC2（Valhall，MediaTek MT6789）的用户态实现。本仓库的主体是 NativeV2 线（`NativeV2/`）；同目录下的 `General/` 是并存的默认线源码，供对照（见末尾）。
 
-## 两条线
-
-| 线 | 选择方式 | 数据通路 | 修订号 | 状态 |
-|---|---|---|---|---|
-| **General**（默认） | 无 token 即默认；`x9_metal_render=1`（内核默认值，General 插件读取） | Apple Metal API → metal2vulkan 运行时 + PanVK（Mesa）→ 内核 `SweetX9Render` 用户客户端 → CSF 渲染引擎 | 170–1999 | 在用 |
-| **NativeV2**（直达 Mali） | boot token `x9_metal_native=1` | ObjC++ 前端 → Rust planner/FFI → 内核 `SweetX9Render`（ABI v2）；AIR→NIR→Mali v14 编译器 | 2001+ | 开发中，未编译、未上机 |
-
-插件包经 [`../mailbox/README.md`](../mailbox/README.md) 投递。
-
-## 目录
-
-- `General/`：General 线源码。`bridge/`（`NativeBackendProbe.mm` 是唯一发现入口，transport）、`panvk/`（X9 侧 PanVK 集成）、`X9GeneralMetalFactory.mm`（插件工厂，读 `x9_metal_native` 分流）、渲染/资源/捕获 `*.inc`、`X9GeneralMetal.primelist`。
-- `NativeV2/`：新线。`objc/`（前端，`X9NativeMetalV2.mm` 等）、`rust/`（`x9nm-plan`、`x9nm-ffi`、`x9nm-schema`）、`cpp/`（编译器）、`schema/`（四份合同，唯一来源）、`plugin/`、`tools/`（生成器、对账、宿主检查）、`docs/`。
-- NativeV2 设计文档：
-  - [`NativeV2/docs/emitter.md`](NativeV2/docs/emitter.md)：CSF 发射器
-  - [`NativeV2/docs/binding-model.md`](NativeV2/docs/binding-model.md)：着色器绑定约定
-  - [`NativeV2/docs/p4-p6-contract.md`](NativeV2/docs/p4-p6-contract.md)：Phase 4–6 合同（frontend ⇄ planner ⇄ compiler ⇄ kernel）
-  - [`NativeV2/docs/present.md`](NativeV2/docs/present.md)：呈现（零拷贝 / RESOLVE 拷贝到 scan-out / CPU 拷贝回退）
-- `NativeV2/docs/reconciliation/`：Metal API 对账表（28 张 TSV + SUMMARY.md）。
-
-## 构建入口
-
-都只做交叉编译，不执行产物；需要 Mac 上的 Xcode / iOS SDK。
-
-- `x9/build/scripts/build-general-metal.py --revision N [--line auto|legacy|native] [--archive]`：General 线；`auto` 按修订号选线，`--archive` 构建不含 NativeV2 的归档版本。
-- `x9/build/scripts/build-native-metal.py --revision 2001 [--compiler-dir DIR]`：NativeV2 bundle，无 metal2vulkan/PanVK 输入。需先在 Mac 上交叉编译 `NativeV2/cpp`（默认 `NativeV2/cpp/build-ios`）。
-
-## 宿主检查（Linux，无 iOS SDK）
-
-`x9/metal/NativeV2/tools/run_host_checks.sh`：schema 与 FFI 头校验、`reconcile.py --check`、Rust 测试、内核 v2 宿主夹具（`x9/tools/tests/x9_render_v2_host.cpp`）。
-
-## 对账
-
-`python3 x9/metal/NativeV2/tools/reconcile.py --check`：校验对账表与实现计数。
+- 来源：`ios_plj110` 仓库 `x9/metal/`，快照提交 `ad5fb970`（`main`）。
+- `feat/native-metal-v2` 上的 nmv2 修复已全部合入，`main` 包含其全部提交并在其后继续推进。
 
 ## 状态
 
-- General 线：默认在用。旧版 pan166–pan171 长篇记录已从本文删除，需要时看 `git show 74d3211a:x9/metal/README.md`；当前交接见 `NOTES.md`。
-- NativeV2：代码在分支 `feat/native-metal-v2`；**没有任何部分在 iOS 上编译过，也没有上过机**。进度与阻塞以 `NOTES.md` 为准。
+| 项 | 状态 |
+|---|---|
+| 代码 | 已合入 `feat/native-metal-v2` 并推进到 `main` |
+| 主机侧测试（Rust、ABI、编译器、内核 v2 宿主夹具） | 通过（见下方"主机检查"） |
+| iOS 设备 | 已上机迭代；黑屏、tiler 分箱等排查记录在上游 `NOTES.md`（533–535 串口日志、r2046/r2047 诊断候选） |
 
-## 启动参数与日志
+> 设备侧的最新结论以上游 `NOTES.md` 为准。本 README 不记录未经核实的设备结果。
 
-boot token：
-- `x9_metal_render=1`：General 线（默认）。
-- `x9_metal_native=1`：切到 NativeV2；同时默认开启 group lease（`x9_group_lease`，置 0 回到 held 模型）和全局 tiler heap 上限（`x9_tiler_heap_mb`，默认 256 MiB）。
-- `x9_present_cpu_copy`：与 `x9_metal_native` 一起决定 scan-out 路径（`SweetFramebuffer.cpp` 的 `X9 SCANOUT` 日志会打印两者取值）。
+## 目录
 
-上机时的日志（`~/NNN.txt`）：
-- General：`X9 CSF BOOT:`、`X9 CSF QUEUE:`、`X9 RENDER CLIENT:`、`X9 RENDER DISCOVERY:`、`X9 RENDER ASYNC:`、`X9 RENDER PARK:`、`X9 RENDER CLOSE:`、`X9 SCANOUT:`。
-- NativeV2：`X9 NMV2: device class built`、`X9 NMV2: device published gpu_id=… kernel_abi=…`、`X9 NMV2: selftest PASS`、`X9 RENDER LEASE: group lease ON`、`X9 RENDER TILER: global tiler heap limit 256 MiB`。
-- 环境变量：`NATIVE_METAL_FENCE_WAIT_TIMEOUT_MS`（fence 等待，默认 30 s，钳到 1–120 s）。
+- `NativeV2/objc/`：ObjC++ 前端。`X9NativeMetalV2.mm` 是入口，动态 `_MTLDevice` 子类 `X9NMV2MetalDevice`；`X9NMV2Present.mm` 是呈现路径；`X9NMV2Compiler.mm` 调用编译器。
+- `NativeV2/rust/`：
+  - `x9nm-schema`：协议结构体的 Rust 绑定。
+  - `x9nm-plan`：CommandPlan arena、fence/event 表、VA 分配器、资源池，以及 CSF 编码（与内核 `x9_render_cs.inc` 逐位比对）。`mali_v14.rs` 由 `tools/gen_mali_desc.py` 从 Mesa v14.xml 生成。
+  - `x9nm-ffi`：C ABI（`x9nm_*` 导出）。
+- `NativeV2/cpp/`：AIR → NIR → Valhall 编译器（依赖 Mesa）。`build-ios.sh` 为 iOS 交叉编译脚本。
+- `NativeV2/schema/`：四份协议合同，是唯一来源。`tools/gen_schema.py` 生成 C 头与 Rust 绑定，`--verify` 做三方 offsetof 比对。
+- `NativeV2/plugin/`：插件侧文件。
+- `NativeV2/tools/`：生成器、对账（`reconcile.py`）、FFI 头校验（`check_ffi_header.py`）、宿主检查脚本（`run_host_checks.sh`）。
+- `NativeV2/docs/`：设计文档。
+  - [`emitter.md`](NativeV2/docs/emitter.md)：CSF 发射器
+  - [`binding-model.md`](NativeV2/docs/binding-model.md)：着色器绑定约定
+  - [`p4-p6-contract.md`](NativeV2/docs/p4-p6-contract.md)：Phase 4–6 合同（frontend ⇄ planner ⇄ compiler ⇄ kernel）
+  - [`present.md`](NativeV2/docs/present.md)：呈现路径（零拷贝 / RESOLVE 拷贝到 scan-out / CPU 拷贝回退）
+  - `reconciliation/`：Metal API 对账表（28 张 TSV + SUMMARY.md）
 
-## 已下线：legacy compute 线
+## 主机检查
 
-- 已删除用户态文件：`X9Metal.m`、`X9Metal.h`、`X9MetalABI.h`、`X9MetalPolicy.h`、`x9-metal-probe.m`（待提交，commit-to-be：`x9/metal: retire legacy compute line (X9Metal.m, x9-metal-probe)`）。
-- 内核 `SweetX9ComputeService.inc`（`SweetX9Compute` 服务，`x9_metal_system=1|2` 发布）**保留**：它的状态与 render 共用——`metal_service_lock`（`sweet_x9_render_owner_enter/leave`、display try-enter）、`desktop_frame_lock`（`SweetX9DesktopWorker.inc`）、`metal_startup_verified`（CSF 启动校验，Resident 也读它）、`sweet_x9_metal_discovery_ready`（`SweetFramebuffer.cpp` 的 IOAcceleratorES 属性）。删除需单独的内核改动，且须在能构建内核的环境验证。
+```sh
+sh NativeV2/tools/run_host_checks.sh
+```
+
+脚本依次执行：schema 与 FFI 头校验、`reconcile.py --check`、Rust 测试（`RUSTFLAGS="-D warnings" cargo test`）、内核 v2 宿主夹具、以及编译器的单元/缓存/C API 测试（需要 Mesa 构建）。
+
+**注意**：该脚本假设完整的 `ios_plj110` 目录布局。它引用 `x9/kernel/src/iokit/...` 和 `x9/tools/tests/x9_render_v2_host.cpp`，这两处不在本仓库中，因此在本仓库单独运行会失败。
+
+环境变量：
+- `MESA_SRC`：Mesa 源码目录（默认 `/root/ref/mesa`）。
+- `MESA_BUILD`：Mesa 构建目录（默认 `$MESA_SRC/build-x9`，需要 `src/compiler/nir/libnir.a`）。
+
+## 构建（iOS）
+
+- 需要 Mac 上的 Xcode 与 iOS SDK。
+- 编译器：在 Mac 上交叉编译 `NativeV2/cpp`（默认输出 `NativeV2/cpp/build-ios`）。
+- NativeV2 bundle 由完整仓库中的 `x9/build/scripts/build-native-metal.py` 构建。
+
+## 运行时开关（boot token）
+
+- `x9_metal_native=1`：启用 NativeV2。同时默认开启 group lease（`x9_group_lease`，置 0 回到 held 模型）和全局 tiler heap 上限（`x9_tiler_heap_mb`，默认 256 MiB）。
+- `x9_present_cpu_copy`：与 `x9_metal_native` 一起决定 scan-out 路径（`X9 SCANOUT` 日志会打印两者取值）。
+- 环境变量 `NATIVE_METAL_FENCE_WAIT_TIMEOUT_MS`：fence 等待超时，默认 30 s，范围 1–120 s。
+
+上机日志关键词：
+- `X9 NMV2: device class built`
+- `X9 NMV2: device published gpu_id=… kernel_abi=…`
+- `X9 NMV2: selftest PASS`
+- `X9 RENDER LEASE: group lease ON`
+- `X9 RENDER TILER: global tiler heap limit 256 MiB`
+
+## 依赖
+
+- Mesa（PanVK / v14 genxml / NIR）：编译器与描述符生成依赖它。
+- 内核 `SweetX9Render` v2 ABI（在完整仓库 `x9/kernel` 中，不在本仓库）。
+
+## General 线（同目录，对照用）
+
+`General/` 是默认线（`x9_metal_render=1`，经 metal2vulkan 与 PanVK 到内核 CSF 引擎）。它与 NativeV2 共享 `bridge/` 发现入口；`X9GeneralMetalFactory.mm` 读取 `x9_metal_native` 决定分流。
