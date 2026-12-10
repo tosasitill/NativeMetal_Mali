@@ -1,6 +1,6 @@
 # NativeMetal V2（Mali）
 
-Apple Metal 直达 ARM Mali-G57 MC2（Valhall，MediaTek MT6789）的用户态实现。本仓库的主体是 NativeV2 线（`NativeV2/`）；同目录下的 `General/` 是并存的默认线源码，供对照（见末尾）。
+Apple Metal 直达 MediaTek MT6993 上的 ARM Mali v14 GPU（Valhall 架构，gpu_id `0xe8800010`，Panfrost arch 14）的用户态实现。本仓库的主体是 NativeV2 线（`NativeV2/`）；同目录下的 `General/` 是并存的默认线源码，供对照（见末尾）。
 
 - 来源：`ios_plj110` 仓库 `x9/metal/`，快照提交 `ad5fb970`（`main`）。
 - `feat/native-metal-v2` 上的 nmv2 修复已全部合入，`main` 包含其全部提交并在其后继续推进。
