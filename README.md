@@ -22,7 +22,7 @@ Apple Metal 直达 ARM Mali-G57 MC2（Valhall，MediaTek MT6789）的用户态�
   - `x9nm-schema`：协议结构体的 Rust 绑定。
   - `x9nm-plan`：CommandPlan arena、fence/event 表、VA 分配器、资源池，以及 CSF 编码（与内核 `x9_render_cs.inc` 逐位比对）。`mali_v14.rs` 由 `tools/gen_mali_desc.py` 从 Mesa v14.xml 生成。
   - `x9nm-ffi`：C ABI（`x9nm_*` 导出）。
-- `NativeV2/cpp/`：AIR → NIR → Valhall 编译器（依赖 Mesa）。`build-ios.sh` 为 iOS 交叉编译脚本。
+- `NativeV2/cpp/`：AIR → NIR → Valhall 编译器（依赖 Mesa）。`tools/build-ios.sh` 为 iOS 交叉编译脚本。
 - `NativeV2/schema/`：四份协议合同，是唯一来源。`tools/gen_schema.py` 生成 C 头与 Rust 绑定，`--verify` 做三方 offsetof 比对。
 - `NativeV2/plugin/`：插件侧文件。
 - `NativeV2/tools/`：生成器、对账（`reconcile.py`）、FFI 头校验（`check_ffi_header.py`）、宿主检查脚本（`run_host_checks.sh`）。
@@ -50,7 +50,7 @@ sh NativeV2/tools/run_host_checks.sh
 ## 构建（iOS）
 
 - 需要 Mac 上的 Xcode 与 iOS SDK。
-- 编译器：在 Mac 上交叉编译 `NativeV2/cpp`（默认输出 `NativeV2/cpp/build-ios`）。
+- 编译器：在 Mac 上用 `NativeV2/cpp/tools/build-ios.sh` 交叉编译 `NativeV2/cpp`（输出目录 `NativeV2/cpp/build-ios`）。
 - NativeV2 bundle 由完整仓库中的 `x9/build/scripts/build-native-metal.py` 构建。
 
 ## 运行时开关（boot token）
